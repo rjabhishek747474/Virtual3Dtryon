@@ -1,0 +1,109 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: matchfashion-db
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-matchfashion}
+      POSTGRES_USER: ${POSTGRES_USER:-matchfashion}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-matchfashion_secret}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-matchfashion}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis Cache & Queue
+  redis:
+    image: redis:7-alpine
+    container_name: matchfashion-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  # Django API Gateway
+  api-gateway:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: matchfashion-api
+    environment:
+      - DEBUG=${DEBUG:-True}
+      - SECRET_KEY=${SECRET_KEY:-dev-secret-key-change-in-production}
+      - DATABASE_URL=postgres://${POSTGRES_USER:-matchfashion}:${POSTGRES_PASSWORD:-matchfashion_secret}@postgres:5432/${POSTGRES_DB:-matchfashion}
+      - REDIS_URL=redis://redis:6379/0
+      - SIZE_PREDICTOR_URL=http://size-predictor:8001
+      - IMAGE_TRYON_URL=http://image-tryon:8002
+      - ALLOWED_HOSTS=localhost,127.0.0.1,api-gateway
+      - CORS_ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: >
+      sh -c "python manage.py migrate &&
+             python manage.py runserver 0.0.0.0:8000"
+
+  # React Frontend (Dev Server)
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: matchfashion-frontend
+    environment:
+      - VITE_API_URL=http://localhost:8000/api/v1
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    command: npm run dev -- --host 0.0.0.0
+
+  # Size Predictor Microservice
+  size-predictor:
+    build:
+      context: ./services/size-predictor
+      dockerfile: Dockerfile
+    container_name: matchfashion-size-predictor
+    ports:
+      - "8001:8001"
+    volumes:
+      - ./services/size-predictor:/app
+    command: uvicorn main:app --host 0.0.0.0 --port 8001 --reload
+
+  # Image Try-On Microservice (Mock for MVP)
+  image-tryon:
+    build:
+      context: ./services/image-tryon
+      dockerfile: Dockerfile
+    container_name: matchfashion-image-tryon
+    ports:
+      - "8002:8002"
+    volumes:
+      - ./services/image-tryon:/app
+    command: uvicorn main:app --host 0.0.0.0 --port 8002 --reload
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  default:
+    name: matchfashion-network
