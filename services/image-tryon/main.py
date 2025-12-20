@@ -24,13 +24,17 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# CORS middleware
+# CORS middleware - use environment-based origins in production
+import os
+CORS_ORIGINS = os.getenv("CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8000").split(",")
+DEBUG_MODE = os.getenv("DEBUG", "false").lower() == "true"
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 # Mock image storage (in production, use S3/cloud storage)
@@ -115,7 +119,8 @@ async def generate_preview(request: GenerateRequest):
         
     except Exception as e:
         logger.error(f"Generation failed for job {job_id}: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        error_detail = str(e) if DEBUG_MODE else "Image generation failed. Please try again."
+        raise HTTPException(status_code=500, detail=error_detail)
 
 
 @app.post("/generate/async")

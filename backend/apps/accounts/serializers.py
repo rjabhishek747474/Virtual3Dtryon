@@ -40,13 +40,17 @@ class UserSerializer(serializers.ModelSerializer):
 
 
 class MerchantSerializer(serializers.ModelSerializer):
-    """Serializer for merchant profile."""
+    """
+    Serializer for merchant profile.
+    Note: api_key is intentionally excluded to prevent exposure.
+    Merchants can only see their API key when regenerating it.
+    """
     user = UserSerializer(read_only=True)
     
     class Meta:
         model = Merchant
-        fields = ['id', 'user', 'business_name', 'business_email', 'website', 'api_key', 'is_active', 'created_at']
-        read_only_fields = ['id', 'api_key', 'created_at']
+        fields = ['id', 'user', 'business_name', 'business_email', 'website', 'is_active', 'created_at']
+        read_only_fields = ['id', 'created_at']
 
 
 class MerchantRegistrationSerializer(serializers.Serializer):

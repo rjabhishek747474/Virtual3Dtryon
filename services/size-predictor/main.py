@@ -25,13 +25,18 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# CORS middleware
+# CORS middleware - use environment-based origins in production
+import os
+CORS_ORIGINS = os.getenv("CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8000").split(",")
+DEBUG_MODE = os.getenv("DEBUG", "false").lower() == "true"
+MAX_PHOTO_SIZE_MB = 10  # Max photo size in MB
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 # Initialize predictor
@@ -144,9 +149,12 @@ async def predict_size(request: PredictRequest):
             method=result.get('method', 'hybrid')
         )
         
+    except HTTPException:
+        raise  # Re-raise HTTP exceptions as-is
     except Exception as e:
         logger.error(f"Prediction failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        error_detail = str(e) if DEBUG_MODE else "Size prediction failed. Please try again."
+        raise HTTPException(status_code=500, detail=error_detail)
 
 
 @app.post("/generate-avatar", response_model=AvatarResponse)
@@ -200,9 +208,12 @@ async def generate_avatar(request: AvatarRequest):
             pifuhd_available=pifuhd_available
         )
         
+    except HTTPException:
+        raise  # Re-raise HTTP exceptions as-is
     except Exception as e:
         logger.error(f"Avatar generation failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        error_detail = str(e) if DEBUG_MODE else "Avatar generation failed. Please try again."
+        raise HTTPException(status_code=500, detail=error_detail)
 
 
 @app.get("/")
